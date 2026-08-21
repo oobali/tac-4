@@ -328,14 +328,33 @@ class TestEndToEndSQLInjection:
 def test_integration_upload_malicious_filename(test_db):
     """Test that malicious filenames are handled safely during upload"""
     from core.file_processor import convert_csv_to_sqlite
-    
+
     # Create a simple CSV content
     csv_content = b"name,age\nAlice,30\nBob,25"
-    
+
     # Try with malicious filename
     malicious_name = "data'; DROP TABLE users; --.csv"
     result = convert_csv_to_sqlite(csv_content, malicious_name)
-    
+
+    # The table should be created with a sanitized name
+    assert result['table_name'] != malicious_name
+    assert "'" not in result['table_name']
+    assert ";" not in result['table_name']
+    # Verify it's a valid identifier
+    validate_identifier(result['table_name'], "table")
+
+
+def test_integration_upload_malicious_jsonl_filename(test_db):
+    """Test that malicious filenames are handled safely during JSONL upload"""
+    from core.file_processor import convert_jsonl_to_sqlite
+
+    # Create simple JSONL content
+    jsonl_content = b'{"name": "Alice", "age": 30}\n{"name": "Bob", "age": 25}'
+
+    # Try with malicious filename
+    malicious_name = "data'; DROP TABLE users; --.jsonl"
+    result = convert_jsonl_to_sqlite(jsonl_content, malicious_name)
+
     # The table should be created with a sanitized name
     assert result['table_name'] != malicious_name
     assert "'" not in result['table_name']

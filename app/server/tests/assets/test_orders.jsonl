@@ -1,0 +1,2 @@
+{"order_id": 1001, "customer": {"name": "Alice", "address": {"city": "New York", "zip": "10001"}}, "items": [{"sku": "A1", "qty": 2}, {"sku": "B2", "qty": 1}]}
+{"order_id": 1002, "customer": {"name": "Bob", "address": {"city": "Boston", "zip": "02108"}}, "items": [{"sku": "C3", "qty": 5}]}
