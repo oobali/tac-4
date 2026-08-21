@@ -6,7 +6,7 @@ import os
 import io
 from pathlib import Path
 from unittest.mock import patch
-from core.file_processor import convert_csv_to_sqlite, convert_json_to_sqlite
+from core.file_processor import convert_csv_to_sqlite, convert_json_to_sqlite, convert_jsonl_to_sqlite
 
 
 @pytest.fixture
@@ -157,8 +157,104 @@ class TestFileProcessor:
         # Test with empty JSON array
         json_data = b'[]'
         table_name = "test_table"
-        
+
         with pytest.raises(Exception) as exc_info:
             convert_json_to_sqlite(json_data, table_name)
-        
+
         assert "JSON array is empty" in str(exc_info.value)
+
+    def test_convert_jsonl_to_sqlite_success(self, test_db, test_assets_dir):
+        # Load real JSONL file
+        jsonl_file = test_assets_dir / "test_events.jsonl"
+        with open(jsonl_file, 'rb') as f:
+            jsonl_data = f.read()
+
+        table_name = "events"
+        result = convert_jsonl_to_sqlite(jsonl_data, table_name)
+
+        # Verify return structure
+        assert result['table_name'] == table_name
+        assert 'schema' in result
+        assert 'row_count' in result
+        assert 'sample_data' in result
+
+        # Test the returned data
+        assert result['row_count'] == 3
+        assert len(result['sample_data']) == 3
+
+        # Verify schema has expected columns (cleaned names)
+        assert 'event' in result['schema']
+        assert 'user_id' in result['schema']
+        assert 'timestamp' in result['schema']
+        assert 'user_agent' in result['schema']  # cleaned from "user-agent"
+
+        # Verify sample data structure and content
+        login_data = next((item for item in result['sample_data'] if item['event'] == 'login' and item['user_id'] == 1), None)
+        assert login_data is not None
+        assert login_data['user_agent'] == 'Chrome'
+
+    def test_convert_jsonl_to_sqlite_nested_flattening(self, test_db, test_assets_dir):
+        # Load JSONL file with nested objects and lists
+        jsonl_file = test_assets_dir / "test_orders.jsonl"
+        with open(jsonl_file, 'rb') as f:
+            jsonl_data = f.read()
+
+        table_name = "orders"
+        result = convert_jsonl_to_sqlite(jsonl_data, table_name)
+
+        assert result['row_count'] == 2
+
+        # Verify flattened column names
+        assert 'customer__name' in result['schema']
+        assert 'customer__address__city' in result['schema']
+        assert 'customer__address__zip' in result['schema']
+        assert 'items__0__sku' in result['schema']
+        assert 'items__0__qty' in result['schema']
+        assert 'items__1__sku' in result['schema']
+
+        # Verify flattened sample data values
+        alice_data = next((item for item in result['sample_data'] if item['customer__name'] == 'Alice'), None)
+        assert alice_data is not None
+        assert alice_data['customer__address__city'] == 'New York'
+        assert alice_data['items__0__sku'] == 'A1'
+        assert alice_data['items__1__sku'] == 'B2'
+
+        # Bob's order only has one item, so items__1__sku should be missing/None for his row
+        bob_data = next((item for item in result['sample_data'] if item['customer__name'] == 'Bob'), None)
+        assert bob_data is not None
+        assert bob_data['items__1__sku'] is None
+
+    def test_convert_jsonl_to_sqlite_malformed_line(self, test_assets_dir):
+        jsonl_file = test_assets_dir / "invalid.jsonl"
+        with open(jsonl_file, 'rb') as f:
+            jsonl_data = f.read()
+
+        table_name = "invalid_table"
+
+        with pytest.raises(Exception) as exc_info:
+            convert_jsonl_to_sqlite(jsonl_data, table_name)
+
+        error_message = str(exc_info.value)
+        assert "Error converting JSONL to SQLite" in error_message
+        assert "line 2" in error_message
+
+    def test_convert_jsonl_to_sqlite_empty_file(self, test_assets_dir):
+        jsonl_file = test_assets_dir / "empty.jsonl"
+        with open(jsonl_file, 'rb') as f:
+            jsonl_data = f.read()
+
+        table_name = "empty_table"
+
+        with pytest.raises(Exception) as exc_info:
+            convert_jsonl_to_sqlite(jsonl_data, table_name)
+
+        assert "JSONL file is empty" in str(exc_info.value)
+
+    def test_convert_jsonl_to_sqlite_non_object_line(self):
+        jsonl_data = b'[1, 2, 3]\n{"a": 1}'
+        table_name = "test_table"
+
+        with pytest.raises(Exception) as exc_info:
+            convert_jsonl_to_sqlite(jsonl_data, table_name)
+
+        assert "JSONL records must be JSON objects" in str(exc_info.value)
